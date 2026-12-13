@@ -1,6 +1,6 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { WIDTH, HEIGHT, templates, fonts, buildResources, drawCover, previewInputs, shareCropCenter, bounds, snapPosition, downloadCovers, inspectSvg, colorPickerValue, loadImage, svgUrl, isDarkColor, themeFromSvgColor, themeTextColor, themeLightColor, rulerAsset } from './cover.js';
+import { WIDTH, HEIGHT, templates, fonts, buildResources, drawCover, previewInputs, shareCropCenter, bounds, snapPosition, downloadCovers, inspectSvg, colorPickerValue, loadImage, svgUrl, isDarkColor, themeFromSvgColor, themeTextColor, themeLightColor, defaultLogoUrl, rulerAsset } from './cover.js';
 import './styles.css';
 
 const exampleBackground = import.meta.env.BASE_URL + 'solar-roof.jpg';
@@ -25,6 +25,8 @@ const initial = {
   titleColor: null,
   subtitleColor: null,
   logo: true,
+  logoImage: null,
+  author: 'Charming',
   background: exampleBackground,
   backgroundName: '屋顶光伏 · 示例图片',
   assets: [rulerAsset],
@@ -37,8 +39,6 @@ const paths = {
   maximize: 'M9 4H4v5m11-5h5v5M4 15v5h5m11-5v5h-5',
   grid: 'M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z',
   settings: 'M4 6h16M4 12h16M4 18h16M8 4v4m8 2v4m-6 2v4',
-  text: 'M4 6h16M12 6v14m-4 0h8M4 6v3m16-3v3',
-  palette: 'M12 3a9 9 0 1 0 0 18h1a2 2 0 0 0 1.5-3.3 1.5 1.5 0 0 1 1-2.7H18a3 3 0 0 0 3-3 9 9 0 0 0-9-9ZM7.5 11h.01M10 7.5h.01M14 7.5h.01M17.5 11h.01',
   image: 'M4 5h16v14H4zM4 16l5-5 4 4 3-3 4 4M15 9h.01',
   plus: 'M12 5v14M5 12h14',
   cursor: 'm5 3 14 9-7 1-3 7L5 3Z',
@@ -50,10 +50,6 @@ const paths = {
 
 function Icon({ name, size = 17 }) {
   return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={paths[name]} /></svg>;
-}
-
-function Section({ icon, title, children }) {
-  return <section className="settings-section"><h3><Icon name={icon} />{title}</h3>{children}</section>;
 }
 
 function Toggle({ checked, onChange, children }) {
@@ -396,10 +392,10 @@ function FullscreenPreview({ settings, resources, gallery, onClose, onDownload, 
                 <Icon name="download" />
               </button>
             </div>
-            <p className="context-source">Charming</p>
+            <p className="context-source">{settings.author}</p>
           </article>
           <article className="context-card share-preview-card" aria-label="朋友圈转发">
-            <p className="share-preview-author"><Icon name="layers" size={13} />Charming</p>
+            <p className="share-preview-author"><Icon name="layers" size={13} />{settings.author}</p>
             <div className="share-preview-content">
               <canvas className="share-preview-image" width={HEIGHT} height={HEIGHT} aria-label={`转发缩略图 ${index + 1}`} />
               <h3 className="context-title" title={settings.title}>{settings.title}</h3>
@@ -425,10 +421,11 @@ function App() {
   const [settings, setSettings] = useState(initial);
   const [resources, setResources] = useState(null);
   const gallery = useRef(null);
+  const logoUpload = useRef(0);
   const [selectedCard, setSelectedCard] = useState(0);
   const [selection, setSelection] = useState(null);
   const [assetId, setAssetId] = useState(rulerAsset.id);
-  const [sync, setSync] = useState(true);
+  const [syncTransforms, setSyncTransforms] = useState(true);
   const [syncColors, setSyncColors] = useState(true);
   const [notice, setNotice] = useState('');
   const [exporting, setExporting] = useState(false);
@@ -471,11 +468,12 @@ function App() {
   }
 
   function updateAssetTransform(index, id, patch) {
+    const synchronize = syncTransforms && (Object.hasOwn(patch, 'scale') || Object.hasOwn(patch, 'rotation'));
     setSettings(state => ({
       ...state,
       assets: state.assets.map(asset => {
         if (asset.id !== id) return asset;
-        if (!sync) return { ...asset, layouts: { ...asset.layouts, [index]: { ...asset.layouts[index], ...patch } } };
+        if (!synchronize) return { ...asset, layouts: { ...asset.layouts, [index]: { ...asset.layouts[index], ...patch } } };
         const layouts = Object.fromEntries(Object.entries(asset.layouts).map(([key, transform]) => [
           key, Object.fromEntries(Object.entries(transform).filter(([property]) => !Object.hasOwn(patch, property))),
         ]));
@@ -513,6 +511,20 @@ function App() {
       setSettings(state => ({ ...state, background, backgroundName: file.name }));
     } catch (error) {
       setNotice(error.message);
+    }
+  }
+
+  async function uploadLogo(event) {
+    const file = event.target.files[0];
+    event.target.value = '';
+    if (!file) return;
+    const request = ++logoUpload.current;
+    try {
+      const url = await readDataUrl(file);
+      await loadImage(url);
+      if (request === logoUpload.current) change('logoImage', { url, name: file.name });
+    } catch (error) {
+      if (request === logoUpload.current) setNotice(error.message);
     }
   }
 
@@ -555,8 +567,8 @@ function App() {
         <div><p>Cover Builder</p><h1>微信公众号封面生成器</h1></div>
       </div>
       <div className="topbar-actions">
-        <button className="button preview-action" type="button" aria-label="全屏预览" aria-haspopup="dialog"
-          title="全屏预览" disabled={!resources} onClick={() => setFullscreen(true)}><Icon name="maximize" /><span>全屏预览</span></button>
+        <button className="button preview-action" type="button" aria-label="封面预览" aria-haspopup="dialog"
+          title="封面预览" disabled={!resources} onClick={() => setFullscreen(true)}><Icon name="maximize" /><span>封面预览</span></button>
         <button className="button primary" type="button" disabled={exporting} onClick={() => runDownload()}><Icon name="download" />{exporting ? '正在导出…' : '打包下载'}<span className="zip-label">ZIP</span></button>
       </div>
     </header>
@@ -569,12 +581,12 @@ function App() {
       </div>
       <aside className="settings" aria-label="参数设置">
         <header className="settings-heading"><Icon name="settings" size={19} /><h2>参数设置</h2></header>
-        <Section icon="text" title="标题文字">
+        <section className="settings-section" aria-label="标题文字">
           <FontMenu value={settings.font} onChange={font => change('font', font)} />
           <TitleControls id="title" label="主标题" settings={settings} change={change} />
           <TitleControls id="subtitle" label="副标题" settings={settings} change={change} />
-        </Section>
-        <Section icon="palette" title="背景与品牌">
+        </section>
+        <section className="settings-section" aria-label="背景与品牌">
           <div className="theme-options">
             <div className="field-label">主题色<span>{themes.find(theme => theme.color === settings.theme)?.name ?? settings.theme.toUpperCase()}</span></div>
             <label className="gradient-option"><input type="checkbox" checked={settings.gradient} onChange={event => change('gradient', event.target.checked)} />径向渐变</label>
@@ -594,11 +606,26 @@ function App() {
             <label className="upload-link">{settings.background ? '更换' : '上传'}<input type="file" accept="image/*" aria-label="上传背景图片" onChange={uploadBackground} /></label>
             {settings.background && <button className="icon-button" aria-label="移除背景图片" onClick={() => setSettings(state => ({ ...state, background: null, backgroundName: '' }))}><Icon name="close" size={14} /></button>}
           </div>
-          <Toggle checked={settings.logo} onChange={value => change('logo', value)}>显示 Logo 与 Charming</Toggle>
-        </Section>
-        <Section icon="image" title="图片元素">
+          <div className="brand-options">
+            <input className="author-input" type="text" aria-label="作者名称" placeholder="作者名称"
+              value={settings.author} onChange={event => change('author', event.target.value)} />
+            <Toggle checked={settings.logo} onChange={value => change('logo', value)}>显示 Logo 与作者</Toggle>
+          </div>
+          <div className="background-picker logo-picker">
+            <img src={settings.logoImage?.url ?? defaultLogoUrl} alt="" />
+            <span title={settings.logoImage?.name}>{settings.logoImage?.name ?? '默认 Logo'}</span>
+            <label className="upload-link">{settings.logoImage ? '更换 Logo' : '上传 Logo'}
+              <input type="file" accept="image/*" aria-label="上传 Logo 图片" onChange={uploadLogo} />
+            </label>
+            {settings.logoImage && <button type="button" className="icon-button" title="恢复默认 Logo" aria-label="恢复默认 Logo" onClick={() => {
+              logoUpload.current++;
+              change('logoImage', null);
+            }}><Icon name="reset" size={14} /></button>}
+          </div>
+        </section>
+        <section className="settings-section" aria-label="图片元素">
           <label className="upload-button"><Icon name="plus" size={16} />添加图片<input type="file" accept="image/*,.svg" multiple aria-label="添加图片元素" onChange={uploadAssets} /></label>
-          <Toggle checked={sync} onChange={setSync}>同步调整到其他布局</Toggle>
+          <Toggle checked={syncTransforms} onChange={setSyncTransforms}>同步缩放与旋转</Toggle>
           {settings.assets.length > 0 && <div className="asset-list">
             {settings.assets.map(asset => <div key={asset.id} className={'asset-row' + (asset.id === assetId ? ' selected-asset' : '')}><button type="button" className="asset-name" onClick={() => selectAsset(asset.id)}><Icon name="image" size={15} /><span title={asset.name}>{asset.name}</span></button><button className="icon-button" aria-label={`移除 ${asset.name}`} onClick={() => {
               setSettings(state => ({ ...state, assets: state.assets.filter(item => item.id !== asset.id) }));
@@ -618,7 +645,7 @@ function App() {
             }} />)}{activeAsset.id === rulerAsset.id && activeAsset.colors['#ffffff'] && <button className="icon-button" aria-label="恢复直尺自动配色" onClick={() => updateSvgColors(assetId, rulerAsset.colors)}><Icon name="reset" size={14} /></button>}</div>
             </>}
           </div>}
-        </Section>
+        </section>
       </aside>
     </main>
     {fullscreen && resources && <FullscreenPreview settings={resources.settings} resources={resources.result} gallery={gallery}

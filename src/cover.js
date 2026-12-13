@@ -1,6 +1,7 @@
 import { zipSync } from 'fflate';
 import logoUrl from '../logo.png';
 
+export { logoUrl as defaultLogoUrl };
 export const WIDTH = 1175;
 export const HEIGHT = 500;
 const TITLE_LINE_LIMIT = 7;
@@ -179,6 +180,23 @@ function titleElement(ctx, id, value, family, size, color, x, center, maxWidth) 
   return { id, lines, font, color, center, lineHeight, width, height, maxWidth, baseX: left, x: left };
 }
 
+function fitSubtitleSize(ctx, text, family, size, maxWidth) {
+  const lines = text.split('\n');
+  const fits = fontSize => {
+    ctx.font = `500 ${fontSize}px ${family}`;
+    return lines.every(line => ctx.measureText(line).width <= maxWidth);
+  };
+  if (fits(size)) return size;
+  let low = 1;
+  let high = size - 1;
+  while (low < high) {
+    const next = Math.ceil((low + high) / 2);
+    if (fits(next)) low = next;
+    else high = next - 1;
+  }
+  return low;
+}
+
 const primaryImagePosition = {
   left: [245, 250, 240], top: [WIDTH / 2, 160, 175],
   right: [910, 250, 250],
@@ -207,7 +225,7 @@ function imageElement(asset, image, index, layout, transforms) {
 
 export async function buildResources(settings) {
   const [logo, background, ...images] = await Promise.all([
-    settings.logo ? loadImage(logoUrl) : null,
+    settings.logo ? loadImage(settings.logoImage?.url ?? logoUrl) : null,
     settings.background ? loadImage(settings.background) : null,
     ...settings.assets.map(async asset => {
       if (!asset.svg) {
@@ -266,7 +284,8 @@ export function previewInputs(index, settings, resources) {
     appearance.fill, appearance.gradient?.[0], appearance.gradient?.[1],
     appearance.background, appearance.titleColor, appearance.subtitleColor,
     appearance.subtitleSize, settings.titleSize, settings.title, settings.subtitle, settings.font,
-    resources.logo, resources.logo ? appearance.textColor : null, settings.offsets[index],
+    resources.logo, resources.logo ? appearance.textColor : null, resources.logo ? settings.author : null,
+    settings.offsets[index],
     ...coverImages(index, settings, resources, appearance).flatMap(({ asset, image, transforms }) => [
       asset.id, image, transforms.x, transforms.y, transforms.scale, transforms.rotation, transforms.transparency,
     ]),
@@ -308,7 +327,10 @@ export function drawCover(ctx, index, settings, resources) {
   }[layout];
   const family = fonts[settings.font];
   const title = titleElement(ctx, 'title', settings.title, family, settings.titleSize, titleColor, x, centered, TITLE_WRAP_WIDTH);
-  const subtitle = titleElement(ctx, 'subtitle', settings.subtitle, family, subtitleSize, subtitleColor, x, centered, maxWidth);
+  const fittedSubtitleSize = index === 7
+    ? fitSubtitleSize(ctx, settings.subtitle, family, subtitleSize, maxWidth)
+    : subtitleSize;
+  const subtitle = titleElement(ctx, 'subtitle', settings.subtitle, family, fittedSubtitleSize, subtitleColor, x, centered, maxWidth);
   if (layout === 'top') {
     const left = x - Math.max(title.width, subtitle.width) / 2;
     title.x = title.baseX = left;
@@ -356,11 +378,15 @@ export function drawCover(ctx, index, settings, resources) {
   }
 
   if (resources.logo) {
-    ctx.drawImage(resources.logo, 35, 22, 52, 52);
+    const { naturalWidth, naturalHeight } = resources.logo;
+    const scale = 52 / Math.max(naturalWidth, naturalHeight);
+    const width = naturalWidth * scale;
+    const height = naturalHeight * scale;
+    ctx.drawImage(resources.logo, 35 + (52 - width) / 2, 22 + (52 - height) / 2, width, height);
     ctx.font = '650 27px system-ui';
     ctx.fillStyle = textColor;
     ctx.textBaseline = 'middle';
-    ctx.fillText('Charming', 91, 48);
+    ctx.fillText(settings.author, 91, 48, WIDTH - 126);
   }
   return elements;
 }
