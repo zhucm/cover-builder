@@ -1,6 +1,7 @@
 # Cover Builder
 
 Cover Builder 是一个微信公众号封面生成器。编辑一套标题、配色和素材，即可同时预览 8 种布局，并导出 1175 × 500 px（2.35∶1）的封面。 [打开在线工具](https://yotooapp.com/cover-builder/)
+<img width="3841" height="1866" alt="image" src="https://github.com/user-attachments/assets/7445a02f-14eb-48ae-9f6c-eb4246944975" />
 
 ## 使用方法
 
